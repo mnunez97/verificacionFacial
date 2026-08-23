@@ -1,0 +1,232 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FaceGuard | Verificación facial</title>
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+  <div class="bg-grid"></div>
+
+  <main class="shell">
+    <header class="hero">
+      <div>
+        <p class="eyebrow">VISIÓN POR COMPUTADORA · DEEPFACE</p>
+        <h1>FaceGuard <span>Secure Login</span></h1>
+        <p class="subtitle">Sistema educativo de inicio de sesión seguro mediante verificación facial.</p>
+      </div>
+      <div class="status-pill"><span></span> Sistema activo</div>
+    </header>
+
+    <section class="grid">
+      <article class="card camera-card">
+        <div class="card-head">
+          <div>
+            <p class="eyebrow">01 · CAPTURA</p>
+            <h2>Escáner facial</h2>
+          </div>
+          <span class="badge">Webcam / Archivo</span>
+        </div>
+
+        <div class="camera-stage">
+          <video id="video" autoplay playsinline muted></video>
+          <img id="preview" alt="Vista previa" hidden />
+          <canvas id="canvas" hidden></canvas>
+          <div class="scan-frame"><i></i><i></i><i></i><i></i></div>
+          <div class="scan-line"></div>
+        </div>
+
+        <div class="camera-controls">
+          <button id="cameraBtn" class="btn secondary">Activar cámara</button>
+          <label class="btn secondary file-btn">
+            Subir imagen
+            <input id="fileInput" type="file" accept="image/*" hidden />
+          </label>
+          <button id="captureBtn" class="btn secondary" disabled>Capturar</button>
+        </div>
+        <p id="captureStatus" class="hint">Activa la cámara o selecciona una foto frontal.</p>
+      </article>
+
+      <article class="card auth-card">
+        <div class="card-head">
+          <div>
+            <p class="eyebrow">02 · IDENTIDAD</p>
+            <h2>Autenticación biométrica</h2>
+          </div>
+          <span class="badge secure">Face Match</span>
+        </div>
+
+        <label for="username">Usuario</label>
+        <input id="username" type="text" maxlength="30" placeholder="ej. antonio_01" autocomplete="off" />
+
+        <div class="actions">
+          <button id="registerBtn" class="btn secondary">Registrar rostro</button>
+          <button id="loginBtn" class="btn primary">Verificar e iniciar sesión</button>
+        </div>
+
+        <div id="result" class="result neutral">
+          <div class="result-icon">◎</div>
+          <div>
+            <strong>Listo para verificar</strong>
+            <p>Captura una imagen y escribe tu usuario.</p>
+          </div>
+        </div>
+
+        <div class="security-list">
+          <div><span>✓</span> Detección de rostro antes del registro</div>
+          <div><span>✓</span> Comparación con DeepFace + Facenet512</div>
+          <div><span>✓</span> Bloqueo temporal tras intentos fallidos</div>
+          <div><span>✓</span> Sesiones temporales con token aleatorio</div>
+        </div>
+      </article>
+    </section>
+
+    <section id="protectedPanel" class="card protected" hidden>
+      <div class="unlock">✓</div>
+      <div>
+        <p class="eyebrow">ACCESO CONCEDIDO</p>
+        <h2>Área privada desbloqueada</h2>
+        <p id="protectedText">La identidad fue validada correctamente.</p>
+      </div>
+      <button id="logoutBtn" class="btn secondary">Cerrar sesión</button>
+    </section>
+
+    <section class="card explanation">
+      <p class="eyebrow">¿CÓMO FUNCIONA?</p>
+      <div class="pipeline">
+        <div><b>1</b><span>Captura</span><small>Webcam o imagen</small></div>
+        <em>→</em>
+        <div><b>2</b><span>Detección</span><small>OpenCV localiza el rostro</small></div>
+        <em>→</em>
+        <div><b>3</b><span>Embedding</span><small>Facenet512 extrae rasgos</small></div>
+        <em>→</em>
+        <div><b>4</b><span>Verificación</span><small>DeepFace compara identidades</small></div>
+        <em>→</em>
+        <div><b>5</b><span>Sesión</span><small>Acceso temporal seguro</small></div>
+      </div>
+    </section>
+  </main>
+
+  <script>
+    const video = document.getElementById('video');
+    const canvas = document.getElementById('canvas');
+    const preview = document.getElementById('preview');
+    const cameraBtn = document.getElementById('cameraBtn');
+    const captureBtn = document.getElementById('captureBtn');
+    const fileInput = document.getElementById('fileInput');
+    const captureStatus = document.getElementById('captureStatus');
+    const usernameInput = document.getElementById('username');
+    const resultBox = document.getElementById('result');
+    const protectedPanel = document.getElementById('protectedPanel');
+    const protectedText = document.getElementById('protectedText');
+    let stream = null;
+    let imageData = null;
+    let sessionToken = null;
+
+    function showResult(type, title, text) {
+      resultBox.className = `result ${type}`;
+      resultBox.innerHTML = `<div class="result-icon">${type === 'success' ? '✓' : type === 'error' ? '×' : '◎'}</div><div><strong>${title}</strong><p>${text}</p></div>`;
+    }
+
+    async function startCamera() {
+      try {
+        if (stream) stream.getTracks().forEach(track => track.stop());
+        stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: 'user' }, audio: false });
+        video.srcObject = stream;
+        video.hidden = false;
+        preview.hidden = true;
+        captureBtn.disabled = false;
+        captureStatus.textContent = 'Cámara activa. Mira de frente y presiona Capturar.';
+      } catch (error) {
+        showResult('error', 'Cámara no disponible', 'Puedes usar la opción Subir imagen.');
+      }
+    }
+
+    function captureFrame() {
+      if (!video.videoWidth) return;
+      canvas.width = video.videoWidth;
+      canvas.height = video.videoHeight;
+      const ctx = canvas.getContext('2d');
+      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+      imageData = canvas.toDataURL('image/jpeg', 0.9);
+      preview.src = imageData;
+      preview.hidden = false;
+      video.hidden = true;
+      captureStatus.textContent = 'Imagen capturada. Ya puedes registrar o verificar.';
+    }
+
+    fileInput.addEventListener('change', () => {
+      const file = fileInput.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        imageData = reader.result;
+        preview.src = imageData;
+        preview.hidden = false;
+        video.hidden = true;
+        captureStatus.textContent = 'Imagen cargada. Ya puedes registrar o verificar.';
+      };
+      reader.readAsDataURL(file);
+    });
+
+    async function postJSON(url, body) {
+      const response = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body)
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.detail || 'Ocurrió un error.');
+      return data;
+    }
+
+    function validateForm() {
+      const username = usernameInput.value.trim();
+      if (!username) throw new Error('Escribe un nombre de usuario.');
+      if (!imageData) throw new Error('Primero captura o sube una imagen.');
+      return username;
+    }
+
+    document.getElementById('registerBtn').addEventListener('click', async () => {
+      try {
+        const username = validateForm();
+        showResult('neutral', 'Procesando registro...', 'Validando que exista exactamente un rostro.');
+        const data = await postJSON('/api/register', { username, image: imageData });
+        showResult('success', 'Registro completado', data.message);
+      } catch (error) {
+        showResult('error', 'No se pudo registrar', error.message);
+      }
+    });
+
+    document.getElementById('loginBtn').addEventListener('click', async () => {
+      try {
+        const username = validateForm();
+        showResult('neutral', 'Verificando identidad...', 'DeepFace está comparando los rasgos faciales.');
+        const data = await postJSON('/api/login', { username, image: imageData });
+        sessionToken = data.token;
+        showResult('success', 'Acceso concedido', `${data.message} Distancia: ${data.verification.distance}`);
+
+        const protectedData = await postJSON('/api/protected', { token: sessionToken });
+        protectedText.textContent = `Bienvenido, ${protectedData.username}. ${protectedData.message}`;
+        protectedPanel.hidden = false;
+      } catch (error) {
+        protectedPanel.hidden = true;
+        showResult('error', 'Acceso denegado', error.message);
+      }
+    });
+
+    document.getElementById('logoutBtn').addEventListener('click', async () => {
+      if (sessionToken) {
+        try { await postJSON('/api/logout', { token: sessionToken }); } catch (_) {}
+      }
+      sessionToken = null;
+      protectedPanel.hidden = true;
+      showResult('neutral', 'Sesión cerrada', 'Puedes realizar una nueva verificación facial.');
+    });
+
+    cameraBtn.addEventListener('click', startCamera);
+    captureBtn.addEventListener('click', captureFrame);
+  </script>
+</body>
+</html>
